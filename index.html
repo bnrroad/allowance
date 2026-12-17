@@ -150,9 +150,9 @@ hr{border:0;border-top:1px solid var(--line);margin:15px 0}.table-wrap{overflow:
 </section>
 <section id="printlists" class="tab">
  <div class="grid"><div class="card"><h2 class="section-title">Print Allowance Lists</h2>
-  <p class="muted">A4 print format. Both OT and COMPOFF/Sunday pages are limited to ₹9,999 total. Entries for the same work date appear together where possible, including multiple entries for one employee.</p>
+  <p class="muted">A4 print format. Use the ₹9,999 per-page limit toggle as needed. Entries for the same work date appear together where possible, including multiple entries for one employee.</p>
   <div class="fields"><div class="field"><label>Allowance list</label><select id="printType"><option value="Sunday">Sunday Working / COMPOFF List</option><option value="Overtime">Overtime Duty Allowance</option></select></div><div class="field"><label>Entry date from</label><input id="printFrom" type="date"></div><div class="field"><label>Entry date to</label><input id="printTo" type="date"></div><div class="field" style="align-self:end"><button id="makePrintList">Prepare A4 list</button></div></div>
-  <div class="notice" style="margin-top:12px">Print is filtered by Entry Date. Sunday / COMPOFF: latest Sunday-only workers appear on Page A; anyone with earlier Sunday work appears together on Page B with all dates and total amount in one row. OT keeps all dates together. Each page is limited to ₹9,999.</div>
+  <div class="field" style="margin-top:12px"><label style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="print9999Limit" checked style="width:auto"> ₹9,999 maximum per page (ON/OFF)</label><small class="muted">ON: split pages at ₹9,999. OFF: no amount-based splitting; include the full amount in the list for HR.</small></div><div class="notice" style="margin-top:12px">Print is filtered by Entry Date. Sunday / COMPOFF: latest Sunday-only workers appear on Page A; anyone with earlier Sunday work appears together on Page B with all dates and total amount in one row. OT keeps all dates together.</div>
   <div id="printPreviewSummary" class="muted" style="margin-top:12px"></div><div class="row no-print" style="margin-top:12px"><button id="downloadPreparedList" class="secondary fixed">Download A4 List (HTML)</button><button id="downloadExcelList" class="secondary fixed">Download Excel (.xlsx)</button><button id="printPreparedList" class="fixed">Print A4 List</button></div>
  </div></div>
 </section>
@@ -304,7 +304,7 @@ const oldEntry=editEntryId?db.entries.find(x=>x.id===editEntryId):null;const ent
 function fmtDates(ds){return (ds||[]).join(', ')}
 function renderEntryTable(target,entries,allowPaid=true){if(!entries.length){document.getElementById(target).innerHTML='<div class="empty">No entries found</div>';return}document.getElementById(target).innerHTML='<table><thead><tr><th>Date(s)</th><th>Employee No.</th><th>Name</th><th>Designation</th><th>Days</th><th>Mode / Rate</th><th>MOS</th><th>P&amp;D</th><th>Amount</th><th>Status</th><th>Remarks</th><th class="no-print">Action</th></tr></thead><tbody>'+entries.slice().sort((a,b)=>(b.dates[0]||'').localeCompare(a.dates[0]||'')).map(e=>`<tr><td>${esc(fmtDates(e.dates))}</td><td>${esc(e.empNo)}</td><td>${esc(e.name)}</td><td>${esc(e.designation)}</td><td>${Number(e.days??e.dates.length)}</td><td>${e.mode?esc(e.mode)+' · ':''}${money(e.rate)}</td><td>${e.type==='Overtime'?money(e.mode==='MOS'?e.rate:(e.mos||0)):'—'}</td><td>${e.type==='Overtime'?money(e.mode==='P&D'?e.rate:(e.pd||0)):'—'}</td><td><b>${money(e.amount)}</b></td><td><span class="pill ${e.paid==='Paid'?'':'inactive'}">${esc(e.paid)}</span></td><td>${esc(e.duplicateReason||e.notes||'—')}</td><td class="no-print">${allowPaid?`<button class="secondary small" data-paid="${esc(e.id)}">${e.paid==='Paid'?'Mark Pending':'Mark Paid'}</button> `:''}<button class="secondary small" data-edit-entry="${esc(e.id)}">Edit</button> <button class="danger small" data-del="${esc(e.id)}">Delete</button></td></tr>`).join('')+'</tbody></table>';document.getElementById(target).querySelectorAll('[data-paid]').forEach(b=>b.onclick=()=>{const e=db.entries.find(x=>x.id===b.dataset.paid);if(e){e.paid=e.paid==='Paid'?'Pending':'Paid';save()}});document.getElementById(target).querySelectorAll('[data-edit-entry]').forEach(b=>b.onclick=()=>editAllowanceEntry(b.dataset.editEntry));document.getElementById(target).querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(confirm('Delete this entry permanently?')){db.entries=db.entries.filter(x=>x.id!==b.dataset.del);save()}})}
 function editAllowanceEntry(id){
- const e=db.entries.find(x=>x.id===id);if(!e||e.legacy)return;
+ const e=db.entries.find(x=>x.id===id);if(!e)return;if(e.legacy&&!e.empNo){alert("This historical Excel entry has no Employee Number link, so it cannot be edited yet. Link the employee first.");return;}
  editEntryId=id;const pre=e.type==='Sunday'?'sun':'ot';
  const dates=(e.dates||[]).slice().sort();if(!dates.length)return;
  document.getElementById(pre+'EntryDate').value=String(e.entryDate||e.createdAt||today()).slice(0,10);
@@ -475,7 +475,7 @@ function renderCompoffDateList(){
  document.getElementById('compoffDateMessage').textContent=exact?'Showing all recorded COMPOFF entries for '+displayDate(exact):month?'Showing date-wise COMPOFF entries for '+month:'Showing date-wise COMPOFF entries for '+year;
 }
 function displayDate(d){if(!d)return '';const [y,m,day]=d.split('-');return `${day}-${m}-${y}`}
-function buildPrintPage(type,rows,title,dateLabel,pageNo,totalPages){
+function buildPrintPage(type,rows,title,dateLabel,pageNo,totalPages,limitEnabled){
  const isSun=type==='Sunday';
  const headers=isSun?['SL NO','EMP NO','NAME','DESIGNATION','NO. OF DAYS','DATES','AMOUNT','SIGNATURE']:['SL NO','EMP NO','NAME','DEPARTMENT','NO. OF DAYS','DATES','MOS','P&D','AMOUNT','SIGNATURE'];
  const sum=rows.reduce((a,r)=>a+Number(r.amount||0),0);
@@ -486,13 +486,13 @@ function buildPrintPage(type,rows,title,dateLabel,pageNo,totalPages){
   else cells=[i+1,r.empNo,r.name,r.designation,r.days,fmtDates(r.dates.map(displayDate)),money(r.mode==='MOS'?r.amount:(r.mos||0)),money(r.mode==='P&D'?r.amount:(r.pd||0)),money(r.amount),''];
   html+='<tr>'+cells.map(v=>`<td>${esc(v)}</td>`).join('')+'</tr>';
  });
- html+=`<tr class="print-total"><td colspan="${isSun?6:8}" style="text-align:right">TOTAL</td><td>${money(sum)}</td><td></td></tr></tbody></table><div class="print-signatures"><span>Prepared by: __________________</span><span>Checked by: __________________</span><span>Approved by: __________________</span></div><div class="print-foot">Total page amount: ${money(sum)} (limit ₹9,999)</div></div>`;
+ html+=`<tr class="print-total"><td colspan="${isSun?6:8}" style="text-align:right">TOTAL</td><td>${money(sum)}</td><td></td></tr></tbody></table><div class="print-signatures"><span>Prepared by: __________________</span><span>Checked by: __________________</span><span>Approved by: __________________</span></div><div class="print-foot">Total page amount: ${money(sum)}${limitEnabled?' (limit ₹9,999)':' (no amount limit)'}</div></div>`;
  return html
 }
-function splitRowsByLimit(rows){const pages=[];let chunk=[],sum=0;rows.forEach(r=>{const amount=Number(r.amount||0);if(chunk.length&&sum+amount>9999){pages.push(chunk);chunk=[];sum=0}chunk.push(r);sum+=amount;if(amount>9999){pages.push(chunk);chunk=[];sum=0}});if(chunk.length)pages.push(chunk);return pages}
+function splitRowsByLimit(rows,limitEnabled=true){if(!limitEnabled)return rows.length?[rows]:[];const pages=[];let chunk=[],sum=0;rows.forEach(r=>{const amount=Number(r.amount||0);if(chunk.length&&sum+amount>9999){pages.push(chunk);chunk=[];sum=0}chunk.push(r);sum+=amount;if(amount>9999){pages.push(chunk);chunk=[];sum=0}});if(chunk.length)pages.push(chunk);return pages}
 function preparePrintList(){
  document.getElementById('printArea').innerHTML='';
- const type=document.getElementById('printType').value,from=document.getElementById('printFrom').value,to=document.getElementById('printTo').value;
+ const type=document.getElementById('printType').value,from=document.getElementById('printFrom').value,to=document.getElementById('printTo').value,limitEnabled=document.getElementById('print9999Limit').checked;
  let html='',allPages=[];
  const selected=db.entries.filter(e=>{
   if(e.type!==type)return false;
@@ -512,7 +512,7 @@ function preparePrintList(){
    const days=dates.reduce((sum,d)=>sum+Number(e.dateDays?.[d]??1),0);
    return {...e,dates,days,amount,date:dates[0]||'',mos:e.mode==='MOS'?amount:Number(e.mos||0),pd:e.mode==='P&D'?amount:Number(e.pd||0)};
   }).sort((a,b)=>String(a.dates[0]||'').localeCompare(String(b.dates[0]||''))||String(a.name||'').localeCompare(String(b.name||''))||String(a.empNo||'').localeCompare(String(b.empNo||'')));
-  splitRowsByLimit(rows).forEach(pageRows=>allPages.push({type,rows:pageRows,title:'OVERTIME DUTY ALLOWANCE',dateLabel:''}));
+  splitRowsByLimit(rows,limitEnabled).forEach(pageRows=>allPages.push({type,rows:pageRows,title:'OVERTIME DUTY ALLOWANCE',dateLabel:''}));
  }else{
   // Aggregate every selected Sunday date for each employee into one row.
   const byEmployee={};
@@ -537,17 +537,18 @@ function preparePrintList(){
     .sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''))||String(a.empNo||'').localeCompare(String(b.empNo||'')));
   const pageB=grouped.filter(r=>r.dates.some(d=>d<latestSunday))
     .sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''))||String(a.empNo||'').localeCompare(String(b.empNo||'')));
-  if(pageA.length)splitRowsByLimit(pageA).forEach(pageRows=>allPages.push({type,rows:pageRows,title:'SUNDAY WORKING / COMPOFF LIST — PAGE A',dateLabel:'Latest Sunday: '+displayDate(latestSunday)}));
-  if(pageB.length)splitRowsByLimit(pageB).forEach(pageRows=>allPages.push({type,rows:pageRows,title:'SUNDAY WORKING / COMPOFF LIST — PAGE B',dateLabel:'Previous Sunday work — all dates combined'}));
+  if(pageA.length)splitRowsByLimit(pageA,limitEnabled).forEach(pageRows=>allPages.push({type,rows:pageRows,title:'SUNDAY WORKING / COMPOFF LIST — PAGE A',dateLabel:'Latest Sunday: '+displayDate(latestSunday)}));
+  if(pageB.length)splitRowsByLimit(pageB,limitEnabled).forEach(pageRows=>allPages.push({type,rows:pageRows,title:'SUNDAY WORKING / COMPOFF LIST — PAGE B',dateLabel:'Previous Sunday work — all dates combined'}));
  }
  if(!allPages.length){alert('ಈ filter ಗೆ entries ಸಿಗಲಿಲ್ಲ.');return}
- allPages.forEach((p,i)=>html+=buildPrintPage(p.type,p.rows,p.title,p.dateLabel,i+1,allPages.length));
+ allPages.forEach((p,i)=>html+=buildPrintPage(p.type,p.rows,p.title,p.dateLabel,i+1,allPages.length,limitEnabled));
  document.getElementById('printArea').innerHTML=html;
  window.preparedPrintPages=allPages;
- document.getElementById('printPreviewSummary').textContent=`${allPages.length} A4 page(s) prepared. Total amount: ${money(allPages.reduce((s,p)=>s+p.rows.reduce((t,r)=>t+Number(r.amount||0),0),0))}. Filtered by Entry Date. ${type==='Overtime'?'OT rows keep all dates together; each page is capped at ₹9,999.':'Page A: latest Sunday only. Page B: all earlier Sunday dates combined employee-wise; each page is capped at ₹9,999.'}`;
+ document.getElementById('printPreviewSummary').textContent=`${allPages.length} A4 page(s) prepared. Total amount: ${money(allPages.reduce((s,p)=>s+p.rows.reduce((t,r)=>t+Number(r.amount||0),0),0))}. Filtered by Entry Date. ${type==='Overtime'?'OT rows keep all dates together.':'Page A: latest Sunday only. Page B: all earlier Sunday dates combined employee-wise.'} ${limitEnabled?'₹9,999 per-page limit is ON.':'No amount limit is applied.'}`;
  document.body.classList.add('printing-list')
 }
 document.getElementById('makePrintList').onclick=preparePrintList;
+document.getElementById('print9999Limit').addEventListener('change',()=>{if(document.getElementById('printArea').innerHTML)preparePrintList()});
 function ensurePreparedPrintList(){if(!document.getElementById('printArea').innerHTML){preparePrintList();if(!document.getElementById('printArea').innerHTML)return false}document.body.classList.add('printing-list');return true}
 document.getElementById('printPreparedList').onclick=()=>{if(!ensurePreparedPrintList())return;window.print()};
 document.getElementById('downloadPreparedList').onclick=()=>{if(!ensurePreparedPrintList())return;const css=[...document.querySelectorAll('style')].map(x=>x.textContent).join('\n');const html='<!doctype html><html><head><meta charset="utf-8"><title>Allowance A4 List</title><style>'+css+'</style></head><body>'+document.getElementById('printArea').innerHTML+'</body></html>';download('allowance-a4-list-'+today()+'.html',html,'text/html;charset=utf-8')};
